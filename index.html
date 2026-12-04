@@ -1,0 +1,1775 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SmartPark TH - ระบบบริหารจัดการและให้เช่าพื้นที่จอดรถอัจฉริยะ</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Prompt & Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- QRCode.js for realistic QR Generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Prompt', 'Inter', 'sans-serif'],
+                        mono: ['Inter', 'monospace']
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                            900: '#312e81',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <script>
+        // Apply saved theme immediately to prevent flash of unstyled content
+        if (localStorage.getItem('smartpark-theme') === 'dark' || (!('smartpark-theme' in localStorage) && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+            document.documentElement.classList.add('dark');
+        } else {
+            document.documentElement.classList.remove('dark');
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Prompt', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        .dark ::-webkit-scrollbar-thumb {
+            background: #334155;
+        }
+        /* Scanner Laser Animation */
+        @keyframes scanLine {
+            0% { top: 10%; opacity: 0.2; }
+            50% { top: 85%; opacity: 1; }
+            100% { top: 10%; opacity: 0.2; }
+        }
+        .scanner-laser {
+            position: absolute;
+            left: 5%;
+            right: 5%;
+            height: 3px;
+            background: linear-gradient(90deg, transparent, #10b981, transparent);
+            box-shadow: 0 0 12px #10b981;
+            animation: scanLine 2.2s infinite ease-in-out;
+        }
+        .parking-slot-card {
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .parking-slot-card:active {
+            transform: scale(0.97);
+        }
+    </style>
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-screen flex flex-col transition-colors duration-200">
+
+    <!-- Top Global Role Switcher Bar (Prototype Control) -->
+    <header class="sticky top-0 z-50 bg-slate-900 dark:bg-slate-900/95 dark:backdrop-blur-md text-white shadow-lg border-b border-slate-800">
+        <div class="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <!-- Brand Logo -->
+            <div class="flex items-center gap-2.5">
+                <div class="bg-indigo-600 p-2 rounded-xl shadow-inner flex items-center justify-center">
+                    <i data-lucide="car-front" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-1.5">
+                        <span class="font-bold text-base sm:text-lg tracking-tight">SmartPark<span class="text-indigo-400">Pro</span></span>
+                        <span class="hidden sm:inline-block text-[10px] font-medium bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-full">Prototype v1.0</span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 hidden md:block">สลับมุมมองผู้ใช้งานด้านขวาเพื่อทดสอบระบบครบวงจร</p>
+                </div>
+            </div>
+
+            <!-- Right Controls: Role Switcher + Theme Toggle -->
+            <div class="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
+                <!-- Role Switcher Tabs -->
+                <div class="flex items-center bg-slate-800/90 p-1 rounded-xl border border-slate-700/80 flex-1 sm:flex-initial justify-between sm:justify-start">
+                    <button onclick="switchRole('customer')" id="role-btn-customer" class="role-btn flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all bg-indigo-600 text-white shadow">
+                        <i data-lucide="user" class="w-4 h-4"></i>
+                        <span>ลูกค้า <span class="hidden lg:inline">(Customer)</span></span>
+                    </button>
+                    <button onclick="switchRole('admin')" id="role-btn-admin" class="role-btn flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-300 hover:text-white relative">
+                        <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+                        <span>เจ้าของลาน <span class="hidden lg:inline">(Admin)</span></span>
+                        <span id="admin-pending-badge" class="hidden absolute -top-1.5 -right-1 bg-rose-500 text-white text-[10px] font-bold w-4 h-4 rounded-full flex items-center justify-center animate-pulse">1</span>
+                    </button>
+                    <button onclick="switchRole('gatekeeper')" id="role-btn-gatekeeper" class="role-btn flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-300 hover:text-white">
+                        <i data-lucide="scan-line" class="w-4 h-4"></i>
+                        <span>หน้าลาน <span class="hidden lg:inline">(Staff)</span></span>
+                    </button>
+                </div>
+
+                <!-- Light / Dark Theme Toggle Button -->
+                <button onclick="toggleTheme()" id="theme-toggle-btn" title="สลับโหมดสว่าง / โหมดมืด" class="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 dark:text-indigo-300 border border-slate-700/80 transition-all flex items-center gap-1.5 shrink-0">
+                    <i data-lucide="sun" id="theme-icon-sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
+                    <i data-lucide="moon" id="theme-icon-moon" class="w-4 h-4 block dark:hidden text-indigo-300"></i>
+                    <span id="theme-toggle-label" class="hidden md:inline text-xs font-medium text-slate-200">โหมดมืด</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Toast Notification Container -->
+    <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+    <!-- Main Dynamic Content Container -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5">
+
+        <!-- ===================================================================== -->
+        <!-- VIEW 1: CUSTOMER APP (ฝั่งลูกค้า)                                      -->
+        <!-- ===================================================================== -->
+        <section id="view-customer" class="space-y-6">
+            <!-- Customer Sub-Navigation -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-4 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 transition-colors">
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">จองที่จอดรถอัจฉริยะ</h1>
+                    <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">เลือกวันเวลาที่ต้องการ ระบบเช็กช่องว่างแบบเรียลไทม์ ป้องกันการจองซ้ำซ้อน</p>
+                </div>
+                <div class="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl self-start sm:self-auto">
+                    <button onclick="switchCustomerTab('map')" id="cust-tab-map" class="px-4 py-2 rounded-lg text-sm font-medium bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm transition-all flex items-center gap-2">
+                        <i data-lucide="map-pin" class="w-4 h-4"></i>
+                        <span>ผังช่องจอด</span>
+                    </button>
+                    <button onclick="switchCustomerTab('bookings')" id="cust-tab-bookings" class="px-4 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all flex items-center gap-2">
+                        <i data-lucide="qr-code" class="w-4 h-4"></i>
+                        <span>ตั๋วของฉัน</span>
+                        <span id="my-bookings-count" class="bg-indigo-100 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 text-xs font-bold px-2 py-0.5 rounded-full">2</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- SUB-VIEW 1A: INTERACTIVE PARKING MAP -->
+            <div id="customer-sub-map" class="space-y-5">
+                <!-- Time & Zone Filter Card -->
+                <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 space-y-4 transition-colors">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-sm font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                            <i data-lucide="calendar-clock" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i>
+                            <span>1. ระบุช่วงเวลาที่ต้องการจอด (Time-Slot Filter)</span>
+                        </h2>
+                        <span class="text-xs text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-500/10 px-2.5 py-1 rounded-full font-medium border border-emerald-200 dark:border-emerald-500/30">
+                            <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 mr-1 animate-ping"></span>อัปเดตสถานะสด
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">วัน-เวลา เข้าจอด (Check-in)</label>
+                            <input type="datetime-local" id="filter-start-time" onchange="renderCustomerMap()" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-slate-50/50 dark:bg-slate-800/80 dark:[color-scheme:dark]">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">วัน-เวลา นำรถออก (Check-out)</label>
+                            <input type="datetime-local" id="filter-end-time" onchange="renderCustomerMap()" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-slate-50/50 dark:bg-slate-800/80 dark:[color-scheme:dark]">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 dark:text-slate-400 mb-1">กรองตามโซนจอดรถ</label>
+                            <select id="filter-zone" onchange="renderCustomerMap()" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none bg-slate-50/50 dark:bg-slate-800/80">
+                                <option value="all">ทุกโซน (All Zones)</option>
+                            </select>
+                        </div>
+                        <div class="flex flex-col justify-end">
+                            <div id="duration-summary-pill" class="bg-indigo-50 dark:bg-indigo-500/15 border border-indigo-100 dark:border-indigo-500/30 rounded-xl px-3.5 py-2 flex items-center justify-between">
+                                <span class="text-xs text-indigo-700 dark:text-indigo-300">ระยะเวลาจอด:</span>
+                                <span id="filter-duration-text" class="text-sm font-bold text-indigo-800 dark:text-indigo-200">4 ชั่วโมง</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Status Legend -->
+                    <div class="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs">
+                        <div class="flex flex-wrap items-center gap-4">
+                            <span class="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
+                                <span class="w-3.5 h-3.5 rounded bg-emerald-500 inline-block shadow-sm"></span> ว่าง (คลิกเพื่อจอง)
+                            </span>
+                            <span class="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
+                                <span class="w-3.5 h-3.5 rounded bg-rose-500 inline-block shadow-sm"></span> ไม่ว่าง (ถูกจองเวลานี้)
+                            </span>
+                            <span class="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
+                                <span class="w-3.5 h-3.5 rounded bg-amber-400 inline-block shadow-sm"></span> กำลังล็อกชั่วคราว (รอโอน)
+                            </span>
+                            <span class="flex items-center gap-1.5 font-medium text-slate-700 dark:text-slate-300">
+                                <span class="w-3.5 h-3.5 rounded bg-slate-300 dark:bg-slate-600 inline-block"></span> ปิดปรับปรุง
+                            </span>
+                        </div>
+                        <div class="text-slate-500 dark:text-slate-400">
+                            พบช่องว่างในช่วงเวลานี้: <strong id="available-count-text" class="text-emerald-600 dark:text-emerald-400 text-sm">0</strong> ช่อง
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Zones & Visual Slots Grid -->
+                <div id="customer-zones-container" class="space-y-6">
+                    <!-- Dynamically populated by JS -->
+                </div>
+            </div>
+
+            <!-- SUB-VIEW 1B: MY BOOKINGS / DIGITAL PASS -->
+            <div id="customer-sub-bookings" class="hidden space-y-4">
+                <div id="customer-bookings-list" class="grid grid-cols-1 md:grid-cols-2 gap-5">
+                    <!-- Dynamically populated by JS -->
+                </div>
+            </div>
+        </section>
+
+
+        <!-- ===================================================================== -->
+        <!-- VIEW 2: ADMIN DASHBOARD (ฝั่งเจ้าของลานจอด / แอดมิน)                   -->
+        <!-- ===================================================================== -->
+        <section id="view-admin" class="hidden space-y-6">
+            <!-- Admin Header -->
+            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white dark:bg-slate-900 p-4 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 transition-colors">
+                <div>
+                    <h1 class="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">ระบบบริหารจัดการลานจอด (Admin)</h1>
+                    <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400">ตรวจสอบสลิปโอนเงิน ตั้งค่าราคาโซน และดูภาพรวมรายได้</p>
+                </div>
+                <div class="flex bg-slate-100 dark:bg-slate-800 p-1 rounded-xl self-start sm:self-auto overflow-x-auto max-w-full">
+                    <button onclick="switchAdminTab('overview')" id="admin-tab-overview" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm whitespace-nowrap">
+                        ภาพรวม & สถิติ
+                    </button>
+                    <button onclick="switchAdminTab('payments')" id="admin-tab-payments" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap flex items-center gap-1.5">
+                        <span>ตรวจสลิปโอนเงิน</span>
+                        <span id="admin-tab-badge" class="bg-rose-500 text-white text-[11px] font-bold px-1.5 py-0.2 rounded-full">1</span>
+                    </button>
+                    <button onclick="switchAdminTab('zones')" id="admin-tab-zones" class="px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap">
+                        จัดการโซน & ราคา
+                    </button>
+                </div>
+            </div>
+
+            <!-- ADMIN TAB 1: OVERVIEW & ANALYTICS -->
+            <div id="admin-sub-overview" class="space-y-6">
+                <!-- KPI Cards -->
+                <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm transition-colors">
+                        <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
+                            <span class="text-xs font-medium">รายได้สะสมวันนี้</span>
+                            <div class="p-2 bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 rounded-xl"><i data-lucide="banknote" class="w-4 h-4"></i></div>
+                        </div>
+                        <div id="kpi-revenue" class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">฿1,840</div>
+                        <p class="text-xs text-emerald-600 dark:text-emerald-400 mt-1 flex items-center gap-1"><i data-lucide="trending-up" class="w-3 h-3"></i> +14.5% จากเมื่อวาน</p>
+                    </div>
+                    <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm transition-colors">
+                        <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
+                            <span class="text-xs font-medium">ช่องจอดพร้อมใช้งาน</span>
+                            <div class="p-2 bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 rounded-xl"><i data-lucide="parking-circle" class="w-4 h-4"></i></div>
+                        </div>
+                        <div id="kpi-slots" class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">11 / 12</div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">แบ่งเป็น 3 โซนหลัก</p>
+                    </div>
+                    <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm transition-colors">
+                        <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
+                            <span class="text-xs font-medium">อัตราการเข้าจอด (Occupancy)</span>
+                            <div class="p-2 bg-blue-50 dark:bg-blue-500/15 text-blue-600 dark:text-blue-400 rounded-xl"><i data-lucide="pie-chart" class="w-4 h-4"></i></div>
+                        </div>
+                        <div id="kpi-occupancy" class="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">68%</div>
+                        <p class="text-xs text-blue-600 dark:text-blue-400 mt-1">ช่วงพีค 10:00 - 15:00 น.</p>
+                    </div>
+                    <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm cursor-pointer hover:border-amber-300 dark:hover:border-amber-500/60 transition" onclick="switchAdminTab('payments')">
+                        <div class="flex items-center justify-between text-slate-500 dark:text-slate-400 mb-2">
+                            <span class="text-xs font-medium">รายการรอตรวจสลิป</span>
+                            <div class="p-2 bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 rounded-xl"><i data-lucide="receipt" class="w-4 h-4"></i></div>
+                        </div>
+                        <div id="kpi-pending" class="text-2xl sm:text-3xl font-bold text-amber-600 dark:text-amber-400">1</div>
+                        <p class="text-xs text-amber-700 dark:text-amber-300 mt-1 underline">คลิกเพื่อตรวจสอบทันที &rarr;</p>
+                    </div>
+                </div>
+
+                <!-- Charts Section -->
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <!-- Peak Hours Chart -->
+                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm transition-colors">
+                        <div class="flex items-center justify-between mb-4">
+                            <div>
+                                <h3 class="font-bold text-slate-800 dark:text-white">ช่วงเวลายอดนิยม (Peak Hours)</h3>
+                                <p class="text-xs text-slate-500 dark:text-slate-400">จำนวนรถเข้าใช้บริการเฉลี่ยรายชั่วโมง</p>
+                            </div>
+                            <span class="text-xs bg-indigo-50 dark:bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 px-2.5 py-1 rounded-lg font-medium">วันนี้</span>
+                        </div>
+                        <div class="h-48 flex items-end justify-between gap-2 pt-4 px-2 border-b border-slate-100 dark:border-slate-800">
+                            <!-- Visual CSS Bars -->
+                            <div class="flex-1 flex flex-col items-center gap-1.5 group">
+                                <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400 opacity-0 group-hover:opacity-100 transition">3 คัน</span>
+                                <div class="w-full bg-indigo-200 dark:bg-indigo-900/70 hover:bg-indigo-500 rounded-t-lg transition-all" style="height: 30%"></div>
+                                <span class="text-[11px] text-slate-500 dark:text-slate-400">08:00</span>
+                            </div>
+                            <div class="flex-1 flex flex-col items-center gap-1.5 group">
+                                <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400 opacity-0 group-hover:opacity-100 transition">7 คัน</span>
+                                <div class="w-full bg-indigo-400 dark:bg-indigo-700 hover:bg-indigo-600 rounded-t-lg transition-all" style="height: 65%"></div>
+                                <span class="text-[11px] text-slate-500 dark:text-slate-400">10:00</span>
+                            </div>
+                            <div class="flex-1 flex flex-col items-center gap-1.5 group">
+                                <span class="text-[10px] font-bold text-indigo-700 dark:text-indigo-400">11 คัน</span>
+                                <div class="w-full bg-indigo-600 dark:bg-indigo-500 rounded-t-lg shadow-sm transition-all" style="height: 95%"></div>
+                                <span class="text-[11px] font-bold text-indigo-700 dark:text-indigo-400">12:00</span>
+                            </div>
+                            <div class="flex-1 flex flex-col items-center gap-1.5 group">
+                                <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400 opacity-0 group-hover:opacity-100 transition">9 คัน</span>
+                                <div class="w-full bg-indigo-500 dark:bg-indigo-600 hover:bg-indigo-600 rounded-t-lg transition-all" style="height: 80%"></div>
+                                <span class="text-[11px] text-slate-500 dark:text-slate-400">14:00</span>
+                            </div>
+                            <div class="flex-1 flex flex-col items-center gap-1.5 group">
+                                <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400 opacity-0 group-hover:opacity-100 transition">6 คัน</span>
+                                <div class="w-full bg-indigo-300 dark:bg-indigo-800 hover:bg-indigo-500 rounded-t-lg transition-all" style="height: 55%"></div>
+                                <span class="text-[11px] text-slate-500 dark:text-slate-400">16:00</span>
+                            </div>
+                            <div class="flex-1 flex flex-col items-center gap-1.5 group">
+                                <span class="text-[10px] font-bold text-slate-500 dark:text-slate-400 opacity-0 group-hover:opacity-100 transition">4 คัน</span>
+                                <div class="w-full bg-indigo-200 dark:bg-indigo-900/70 hover:bg-indigo-500 rounded-t-lg transition-all" style="height: 40%"></div>
+                                <span class="text-[11px] text-slate-500 dark:text-slate-400">18:00</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Revenue by Zone -->
+                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col justify-between transition-colors">
+                        <div>
+                            <h3 class="font-bold text-slate-800 dark:text-white">สัดส่วนรายได้แยกตามโซน</h3>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">เปรียบเทียบประสิทธิภาพการทำรายได้ของแต่ละพื้นที่</p>
+                        </div>
+                        <div class="space-y-4 my-4">
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium text-slate-700 dark:text-slate-300">โซน A: ในร่ม (Indoor VIP)</span>
+                                    <span class="font-bold text-slate-900 dark:text-white">฿920 (50%)</span>
+                                </div>
+                                <div class="w-full bg-slate-100 dark:bg-slate-800 h-3 rounded-full overflow-hidden">
+                                    <div class="bg-indigo-600 dark:bg-indigo-500 h-full rounded-full" style="width: 50%"></div>
+                                </div>
+                            </div>
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium text-slate-700 dark:text-slate-300">โซน C: จุดชาร์จรถไฟฟ้า (EV Charger)</span>
+                                    <span class="font-bold text-slate-900 dark:text-white">฿560 (30%)</span>
+                                </div>
+                                <div class="w-full bg-slate-100 dark:bg-slate-800 h-3 rounded-full overflow-hidden">
+                                    <div class="bg-emerald-500 h-full rounded-full" style="width: 30%"></div>
+                                </div>
+                            </div>
+                            <div>
+                                <div class="flex justify-between text-sm mb-1">
+                                    <span class="font-medium text-slate-700 dark:text-slate-300">โซน B: กลางแจ้ง (Outdoor Standard)</span>
+                                    <span class="font-bold text-slate-900 dark:text-white">฿360 (20%)</span>
+                                </div>
+                                <div class="w-full bg-slate-100 dark:bg-slate-800 h-3 rounded-full overflow-hidden">
+                                    <div class="bg-amber-500 h-full rounded-full" style="width: 20%"></div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="text-xs text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-800/80 p-2.5 rounded-xl">
+                            💡 โซนในร่มและ EV มีอัตราการจองล่วงหน้าสูงสุด แนะนำเพิ่มจุดชาร์จอีก 2 ช่อง
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ADMIN TAB 2: PAYMENT VERIFICATION -->
+            <div id="admin-sub-payments" class="hidden space-y-4">
+                <div class="bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 rounded-2xl p-4 flex items-start gap-3">
+                    <i data-lucide="info" class="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5"></i>
+                    <div class="text-xs sm:text-sm text-amber-900 dark:text-amber-200">
+                        <strong>ขั้นตอนการตรวจสอบ:</strong> ตรวจสอบยอดเงินในสลิปโอนเงินของลูกค้า หากถูกต้องให้กด <strong>"อนุมัติ (ออก QR Code)"</strong> ระบบจะสร้าง Digital Pass ให้ลูกค้าทันทีและปลดสถานะล็อกชั่วคราวเป็นการจองสมบูรณ์
+                    </div>
+                </div>
+                <div id="admin-payments-list" class="space-y-4">
+                    <!-- Populated dynamically by JS -->
+                </div>
+            </div>
+
+            <!-- ADMIN TAB 3: ZONE, SLOT & PRICING MANAGEMENT -->
+            <div id="admin-sub-zones" class="hidden space-y-6">
+                <div id="admin-zones-container" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                    <!-- Populated dynamically by JS -->
+                </div>
+            </div>
+        </section>
+
+
+        <!-- ===================================================================== -->
+        <!-- VIEW 3: GATEKEEPER / STAFF PORTAL (ฝั่งเจ้าหน้าที่หน้าลาน)             -->
+        <!-- ===================================================================== -->
+        <section id="view-gatekeeper" class="hidden max-w-2xl mx-auto space-y-5">
+            <!-- Gatekeeper Header -->
+            <div class="bg-slate-900 dark:bg-slate-900/90 text-white p-5 rounded-2xl shadow-md border border-slate-800 flex items-center justify-between">
+                <div>
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+                        <span class="text-xs font-medium text-emerald-400 uppercase tracking-wider">Gate Terminal #01</span>
+                    </div>
+                    <h1 class="text-xl font-bold mt-1">จุดสแกนรถเข้า-ออก (Gatekeeper)</h1>
+                    <p class="text-xs text-slate-400">สแกน QR Code ลูกค้า หรือค้นหาจากเลขทะเบียนรถ</p>
+                </div>
+                <div class="bg-slate-800 p-3 rounded-2xl border border-slate-700">
+                    <i data-lucide="qr-code" class="w-7 h-7 text-indigo-400"></i>
+                </div>
+            </div>
+
+            <!-- Simulated Camera Scanner Box -->
+            <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 transition-colors">
+                <div class="relative bg-slate-950 rounded-2xl h-52 overflow-hidden flex flex-col items-center justify-center border-2 border-slate-800">
+                    <!-- Corner Guides -->
+                    <div class="w-44 h-44 border-2 border-white/30 rounded-2xl relative flex items-center justify-center">
+                        <div class="absolute -top-0.5 -left-0.5 w-6 h-6 border-t-4 border-l-4 border-emerald-400 rounded-tl-lg"></div>
+                        <div class="absolute -top-0.5 -right-0.5 w-6 h-6 border-t-4 border-r-4 border-emerald-400 rounded-tr-lg"></div>
+                        <div class="absolute -bottom-0.5 -left-0.5 w-6 h-6 border-b-4 border-l-4 border-emerald-400 rounded-bl-lg"></div>
+                        <div class="absolute -bottom-0.5 -right-0.5 w-6 h-6 border-b-4 border-r-4 border-emerald-400 rounded-br-lg"></div>
+                        <i data-lucide="scan" class="w-12 h-12 text-white/20"></i>
+                        <div class="scanner-laser"></div>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-3">วาง QR Code ให้อยู่ในกรอบเพื่อสแกนอัตโนมัติ</p>
+                </div>
+
+                <!-- Manual / Quick Select Lookup -->
+                <div class="space-y-3 pt-1">
+                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300">ค้นหาด้วยรหัสการจอง (Booking Code) หรือ ทะเบียนรถ:</label>
+                    <div class="flex gap-2">
+                        <input type="text" id="gate-search-input" placeholder="เช่น BK-8842 หรือ กข 1234" class="flex-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white px-3.5 py-2.5 text-sm font-medium focus:ring-2 focus:ring-indigo-500 outline-none uppercase">
+                        <button onclick="lookupGateBooking()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-5 py-2.5 rounded-xl text-sm font-medium transition shadow-sm flex items-center gap-1.5">
+                            <i data-lucide="search" class="w-4 h-4"></i>
+                            <span>ตรวจสอบ</span>
+                        </button>
+                    </div>
+
+                    <!-- Quick Test Pills for Prototype Convenience -->
+                    <div class="pt-1">
+                        <span class="text-[11px] text-slate-400 block mb-1.5">เลือกรายการที่มีในระบบเพื่อทดสอบสแกนทันที:</span>
+                        <div id="gate-quick-pills" class="flex flex-wrap gap-2">
+                            <!-- Populated dynamically -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Gatekeeper Scan Result & Action Card -->
+            <div id="gate-result-container" class="hidden">
+                <!-- Populated dynamically when a booking is scanned/selected -->
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 1: CUSTOMER BOOKING & CHECKOUT DRAWER/MODAL                     -->
+    <!-- ===================================================================== -->
+    <div id="booking-modal" class="fixed inset-0 z-50 hidden bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+        <div class="bg-white dark:bg-slate-900 w-full max-w-lg rounded-3xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden my-auto animate-in fade-in zoom-in-95 duration-200">
+            <!-- Modal Header -->
+            <div class="bg-indigo-600 text-white px-5 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="bg-white/20 p-2 rounded-xl">
+                        <i data-lucide="ticket" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-bold text-base sm:text-lg">ทำการจองช่องจอด <span id="modal-slot-code" class="underline">A-01</span></h3>
+                        <p id="modal-zone-name" class="text-xs text-indigo-100">โซน A: ในร่ม (Indoor VIP)</p>
+                    </div>
+                </div>
+                <button onclick="closeBookingModal()" class="p-1.5 rounded-full hover:bg-white/20 transition">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <!-- 15-Minute Temporary Lock Countdown Banner -->
+            <div class="bg-amber-50 dark:bg-amber-500/15 border-b border-amber-200 dark:border-amber-500/30 px-5 py-2.5 flex items-center justify-between text-xs">
+                <span class="text-amber-800 dark:text-amber-300 font-medium flex items-center gap-1.5">
+                    <i data-lucide="lock" class="w-3.5 h-3.5 text-amber-600 dark:text-amber-400"></i>
+                    ระบบล็อกช่องจอดนี้ให้คุณชั่วคราว
+                </span>
+                <span id="lock-countdown-timer" class="font-mono font-bold text-amber-700 dark:text-amber-200 bg-amber-200/70 dark:bg-amber-500/30 px-2 py-0.5 rounded">14:59</span>
+            </div>
+
+            <!-- Modal Body -->
+            <div class="p-5 space-y-4 max-h-[78vh] overflow-y-auto">
+                <!-- Booking Time Summary -->
+                <div class="bg-slate-50 dark:bg-slate-800/80 p-3.5 rounded-2xl border border-slate-200/80 dark:border-slate-700 grid grid-cols-2 gap-3 text-xs">
+                    <div>
+                        <span class="text-slate-400 block">เวลาเข้าจอด</span>
+                        <strong id="modal-start-display" class="text-slate-800 dark:text-slate-100 text-sm">04 ธ.ค. 11:00</strong>
+                    </div>
+                    <div>
+                        <span class="text-slate-400 block">เวลานำรถออก</span>
+                        <strong id="modal-end-display" class="text-slate-800 dark:text-slate-100 text-sm">04 ธ.ค. 15:00</strong>
+                    </div>
+                </div>
+
+                <!-- Step 1: Vehicle Selection -->
+                <div class="space-y-2">
+                    <div class="flex items-center justify-between">
+                        <label class="text-xs font-bold text-slate-700 dark:text-slate-300">1. เลือกรถยนต์ที่เข้าจอด</label>
+                        <button type="button" onclick="toggleAddVehicleForm()" class="text-xs text-indigo-600 dark:text-indigo-400 font-medium hover:underline flex items-center gap-1">
+                            <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i> เพิ่มรถคันใหม่
+                        </button>
+                    </div>
+                    <select id="modal-vehicle-select" class="w-full rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2.5 text-sm font-medium bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:ring-2 focus:ring-indigo-500 outline-none">
+                        <!-- Populated dynamically -->
+                    </select>
+
+                    <!-- Quick Add Vehicle Inline Form -->
+                    <div id="add-vehicle-box" class="hidden bg-indigo-50/70 dark:bg-indigo-500/10 p-3 rounded-xl border border-indigo-100 dark:border-indigo-500/30 space-y-2.5 mt-2">
+                        <p class="text-xs font-semibold text-indigo-900 dark:text-indigo-300">เพิ่มข้อมูลรถยนต์ใหม่</p>
+                        <div class="grid grid-cols-2 gap-2">
+                            <input type="text" id="new-plate" placeholder="ทะเบียน (เช่น 9กข 5555)" class="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-white">
+                            <input type="text" id="new-province" placeholder="จังหวัด (เช่น กรุงเทพฯ)" value="กรุงเทพมหานคร" class="rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-white">
+                        </div>
+                        <div class="flex gap-2">
+                            <input type="text" id="new-model" placeholder="ยี่ห้อ/รุ่น/สี (เช่น Honda Civic ขาว)" class="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 text-slate-900 dark:text-white">
+                            <button type="button" onclick="saveNewVehicle()" class="bg-indigo-600 text-white px-3 py-1.5 rounded-lg text-xs font-medium hover:bg-indigo-700">บันทึก</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Step 2: Pricing Package Calculation -->
+                <div class="space-y-2">
+                    <label class="text-xs font-bold text-slate-700 dark:text-slate-300">2. รูปแบบการคิดค่าบริการ</label>
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <label class="cursor-pointer">
+                            <input type="radio" name="pricing-type" value="hourly" checked onchange="recalculateBookingPrice()" class="peer sr-only">
+                            <div class="p-3 rounded-xl border-2 border-slate-200 dark:border-slate-700 peer-checked:border-indigo-600 dark:peer-checked:border-indigo-500 peer-checked:bg-indigo-50/50 dark:peer-checked:bg-indigo-500/15 transition">
+                                <div class="text-xs text-slate-500 dark:text-slate-400">คิดตามจริงรายชั่วโมง</div>
+                                <div id="pkg-hourly-price" class="font-bold text-slate-900 dark:text-white text-sm mt-0.5">฿40 / ชม.</div>
+                            </div>
+                        </label>
+                        <label class="cursor-pointer">
+                            <input type="radio" name="pricing-type" value="daily" onchange="recalculateBookingPrice()" class="peer sr-only">
+                            <div class="p-3 rounded-xl border-2 border-slate-200 dark:border-slate-700 peer-checked:border-indigo-600 dark:peer-checked:border-indigo-500 peer-checked:bg-indigo-50/50 dark:peer-checked:bg-indigo-500/15 transition">
+                                <div class="text-xs text-slate-500 dark:text-slate-400">เหมาจ่ายรายวัน (24 ชม.)</div>
+                                <div id="pkg-daily-price" class="font-bold text-slate-900 dark:text-white text-sm mt-0.5">฿250 / วัน</div>
+                            </div>
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Total Price Box -->
+                <div class="bg-slate-900 dark:bg-slate-950 text-white p-4 rounded-2xl border border-slate-800 flex items-center justify-between">
+                    <div>
+                        <span class="text-xs text-slate-400 block">ยอดชำระสุทธิ (รวมภาษีแล้ว)</span>
+                        <span id="modal-price-breakdown" class="text-[11px] text-indigo-300">4 ชั่วโมง x ฿40</span>
+                    </div>
+                    <div id="modal-total-price" class="text-2xl font-bold text-emerald-400">฿160.00</div>
+                </div>
+
+                <!-- Step 3: PromptPay QR & Slip Upload -->
+                <div class="border border-slate-200 dark:border-slate-700 rounded-2xl p-4 space-y-3 bg-slate-50/50 dark:bg-slate-800/40">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold text-slate-800 dark:text-slate-200">3. ชำระเงินผ่าน Thai QR PromptPay</span>
+                        <span class="text-[11px] bg-blue-100 dark:bg-blue-500/20 text-blue-800 dark:text-blue-300 font-semibold px-2 py-0.5 rounded">พร้อมเพย์</span>
+                    </div>
+                    
+                    <div class="flex flex-col sm:flex-row items-center gap-4 bg-white dark:bg-slate-800 p-3 rounded-xl border border-slate-200 dark:border-slate-700">
+                        <div id="promptpay-qr-container" class="p-2 bg-white border border-slate-100 rounded-lg shrink-0"></div>
+                        <div class="text-xs space-y-1 text-center sm:text-left">
+                            <p class="font-bold text-slate-800 dark:text-white">บจก. สมาร์ทพาร์ค ไทยแลนด์</p>
+                            <p class="text-slate-500 dark:text-slate-400">เลขพร้อมเพย์: 0105566001234</p>
+                            <p class="text-indigo-600 dark:text-indigo-400 font-medium">สแกน QR เพื่อชำระยอด <strong id="qr-amount-label">฿160</strong></p>
+                            <p class="text-[11px] text-slate-400">หลังโอนเงิน กรุณาแนบสลิปด้านล่างเพื่อรับ QR Pass</p>
+                        </div>
+                    </div>
+
+                    <!-- Slip Upload Input -->
+                    <div>
+                        <label class="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5">อัปโหลดหลักฐานการโอนเงิน (Slip):</label>
+                        <div class="flex items-center gap-2">
+                            <label class="flex-1 cursor-pointer bg-white dark:bg-slate-800 border border-dashed border-indigo-400 dark:border-indigo-500/60 hover:bg-indigo-50/50 dark:hover:bg-indigo-500/10 rounded-xl p-2.5 text-center transition">
+                                <input type="file" id="slip-file-input" accept="image/*" onchange="handleSlipFileSelect(event)" class="hidden">
+                                <span id="slip-file-label" class="text-xs text-indigo-600 dark:text-indigo-400 font-medium flex items-center justify-center gap-1.5">
+                                    <i data-lucide="upload-cloud" class="w-4 h-4"></i> เลือกรูปภาพสลิปโอนเงิน
+                                </span>
+                            </label>
+                            <button type="button" onclick="simulateSlipAttach()" class="bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 text-slate-700 dark:text-slate-200 px-3 py-2.5 rounded-xl text-xs font-medium whitespace-nowrap transition" title="จำลองการแนบสลิปสำหรับทดสอบ">
+                                จำลองแนบสลิป
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Submit Button -->
+                <button onclick="confirmBookingSubmission()" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-3.5 rounded-2xl shadow-lg shadow-indigo-500/20 transition flex items-center justify-center gap-2">
+                    <i data-lucide="check-circle-2" class="w-5 h-5"></i>
+                    <span>แจ้งชำระเงินและยืนยันการจอง</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- MODAL 2: SLIP PREVIEW MODAL (ADMIN)                                   -->
+    <!-- ===================================================================== -->
+    <div id="slip-preview-modal" class="fixed inset-0 z-50 hidden bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 max-w-sm w-full rounded-3xl overflow-hidden shadow-2xl border border-slate-200 dark:border-slate-800">
+            <div class="px-4 py-3 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800">
+                <span class="text-sm font-bold">หลักฐานการโอนเงิน (Payment Slip)</span>
+                <button onclick="document.getElementById('slip-preview-modal').classList.add('hidden')" class="p-1 hover:bg-slate-800 rounded-full">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div class="p-5 bg-slate-100 dark:bg-slate-950 flex flex-col items-center">
+                <!-- Realistic Mock Bank Slip Graphic (Kept light like real bank slip paper) -->
+                <div id="mock-slip-graphic" class="bg-white w-full rounded-2xl p-5 shadow-md border border-slate-200 space-y-3 relative overflow-hidden text-slate-800">
+                    <div class="flex items-center justify-between border-b border-dashed border-slate-200 pb-3">
+                        <div class="flex items-center gap-2">
+                            <div class="w-8 h-8 rounded-full bg-emerald-500 text-white flex items-center justify-center font-bold text-xs">K+</div>
+                            <div>
+                                <div class="text-xs font-bold text-emerald-700">โอนเงินสำเร็จ</div>
+                                <div id="slip-timestamp" class="text-[10px] text-slate-400">04 ธ.ค. 2569 - 10:42 น.</div>
+                            </div>
+                        </div>
+                        <i data-lucide="check-circle" class="w-6 h-6 text-emerald-500"></i>
+                    </div>
+                    <div class="space-y-1.5 text-xs">
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">จากบัญชี</span>
+                            <span id="slip-sender-name" class="font-semibold text-slate-800">คุณธนากร ใจดี</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">ไปยัง</span>
+                            <span class="font-semibold text-slate-800">บจก. สมาร์ทพาร์ค ไทยแลนด์</span>
+                        </div>
+                        <div class="flex justify-between">
+                            <span class="text-slate-400">รหัสอ้างอิง</span>
+                            <span id="slip-ref-code" class="font-mono text-slate-600">REF202612048842</span>
+                        </div>
+                    </div>
+                    <div class="pt-3 border-t border-dashed border-slate-200 flex items-center justify-between">
+                        <span class="text-xs font-medium text-slate-500">จำนวนเงิน</span>
+                        <span id="slip-amount-display" class="text-xl font-bold text-slate-900">฿160.00</span>
+                    </div>
+                </div>
+                <button onclick="document.getElementById('slip-preview-modal').classList.add('hidden')" class="mt-4 w-full bg-slate-800 hover:bg-slate-700 text-white py-2.5 rounded-xl text-sm font-medium transition">
+                    ปิดหน้าต่าง
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- APPLICATION STATE & BUSINESS LOGIC (JAVASCRIPT)                       -->
+    <!-- ===================================================================== -->
+    <script>
+        // ---------------------------------------------------------------------
+        // 1. INITIAL MOCK DATABASE STATE (จำลองฐานข้อมูล 6 ตารางหลัก)
+        // ---------------------------------------------------------------------
+        const state = {
+            currentRole: 'customer',
+            customerTab: 'map',
+            adminTab: 'overview',
+            currentUser: { id: 1, name: 'คุณธนากร ใจดี', phone: '089-123-4567' },
+            selectedSlotForBooking: null,
+            tempLockedSlotId: null,
+            lockTimerInterval: null,
+            slipFileSelected: false,
+            activeGateBookingId: null,
+            simulateOvertime: false,
+
+            zones: [
+                { id: 1, zone_name: 'โซนในร่ม A (Indoor VIP)', badge: 'หลังคากันแดด-ฝน ใกล้ทางเข้าลิฟต์', hourly_rate: 40, daily_rate: 250, overtime_rate: 60, icon: 'shield-check', color: 'indigo' },
+                { id: 2, zone_name: 'โซนกลางแจ้ง B (Outdoor Standard)', badge: 'ลานกว้าง จอดสะดวก เข้า-ออกง่าย', hourly_rate: 25, daily_rate: 150, overtime_rate: 40, icon: 'sun', color: 'amber' },
+                { id: 3, zone_name: 'โซน EV Charger C (จุดชาร์จรถไฟฟ้า)', badge: 'พร้อมหัวชาร์จ AC Type-2 (22kW)', hourly_rate: 60, daily_rate: 380, overtime_rate: 90, icon: 'zap', color: 'emerald' }
+            ],
+
+            slots: [
+                { id: 101, zone_id: 1, slot_code: 'A-01', status: 'active' },
+                { id: 102, zone_id: 1, slot_code: 'A-02', status: 'active' },
+                { id: 103, zone_id: 1, slot_code: 'A-03', status: 'active' },
+                { id: 104, zone_id: 1, slot_code: 'A-04', status: 'maintenance' },
+                { id: 201, zone_id: 2, slot_code: 'B-01', status: 'active' },
+                { id: 202, zone_id: 2, slot_code: 'B-02', status: 'active' },
+                { id: 203, zone_id: 2, slot_code: 'B-03', status: 'active' },
+                { id: 204, zone_id: 2, slot_code: 'B-04', status: 'active' },
+                { id: 301, zone_id: 3, slot_code: 'EV-01', status: 'active' },
+                { id: 302, zone_id: 3, slot_code: 'EV-02', status: 'active' },
+                { id: 303, zone_id: 3, slot_code: 'EV-03', status: 'active' },
+                { id: 304, zone_id: 3, slot_code: 'EV-04', status: 'active' }
+            ],
+
+            vehicles: [
+                { id: 1, user_id: 1, license_plate: 'กข 1234', province: 'กรุงเทพมหานคร', model: 'Toyota Camry สีดำ' },
+                { id: 2, user_id: 1, license_plate: '8กง 9988', province: 'นนทบุรี', model: 'BYD Atto 3 สีขาว (EV)' }
+            ],
+
+            bookings: [
+                {
+                    id: 1,
+                    booking_code: 'BK-8842',
+                    user_name: 'คุณธนากร ใจดี',
+                    vehicle_plate: 'กข 1234 กรุงเทพมหานคร',
+                    vehicle_model: 'Toyota Camry สีดำ',
+                    slot_id: 102, // A-02
+                    start_time: '2026-12-04T10:00',
+                    end_time: '2026-12-04T14:00',
+                    total_price: 160,
+                    status: 'parked',
+                    actual_check_in: '2026-12-04T10:02:00',
+                    actual_check_out: null,
+                    slip_attached: true,
+                    created_at: '04 ธ.ค. 09:15 น.'
+                },
+                {
+                    id: 2,
+                    booking_code: 'BK-9015',
+                    user_name: 'คุณธนากร ใจดี',
+                    vehicle_plate: '8กง 9988 นนทบุรี',
+                    vehicle_model: 'BYD Atto 3 สีขาว (EV)',
+                    slot_id: 301, // EV-01
+                    start_time: '2026-12-04T13:00',
+                    end_time: '2026-12-04T17:00',
+                    total_price: 240,
+                    status: 'confirmed',
+                    actual_check_in: null,
+                    actual_check_out: null,
+                    slip_attached: true,
+                    created_at: '04 ธ.ค. 10:05 น.'
+                },
+                {
+                    id: 3,
+                    booking_code: 'BK-9104',
+                    user_name: 'คุณศิริพร รักดี',
+                    vehicle_plate: '1ขค 4567 กรุงเทพมหานคร',
+                    vehicle_model: 'Honda HR-V สีเทา',
+                    slot_id: 201, // B-01
+                    start_time: '2026-12-04T11:00',
+                    end_time: '2026-12-04T14:00',
+                    total_price: 75,
+                    status: 'verifying',
+                    actual_check_in: null,
+                    actual_check_out: null,
+                    slip_attached: true,
+                    created_at: '04 ธ.ค. 10:42 น.'
+                }
+            ]
+        };
+
+        // ---------------------------------------------------------------------
+        // 2. INITIALIZATION, THEME TOGGLE & ROLE SWITCHING
+        // ---------------------------------------------------------------------
+        window.addEventListener('DOMContentLoaded', () => {
+            // Set default filter times: Today 11:00 to 15:00
+            document.getElementById('filter-start-time').value = '2026-12-04T11:00';
+            document.getElementById('filter-end-time').value = '2026-12-04T15:00';
+
+            updateThemeButtonUI();
+            populateZoneFilter();
+            refreshAllViews();
+            lucide.createIcons();
+        });
+
+        function toggleTheme() {
+            const htmlEl = document.documentElement;
+            const isDark = htmlEl.classList.toggle('dark');
+            localStorage.setItem('smartpark-theme', isDark ? 'dark' : 'light');
+            updateThemeButtonUI();
+            lucide.createIcons();
+            showToast(isDark ? 'เปลี่ยนเป็นโหมดมืด (Dark Mode) แล้ว' : 'เปลี่ยนเป็นโหมดสว่าง (Light Mode) แล้ว', 'info');
+        }
+
+        function updateThemeButtonUI() {
+            const isDark = document.documentElement.classList.contains('dark');
+            const label = document.getElementById('theme-toggle-label');
+            if (label) {
+                label.textContent = isDark ? 'โหมดสว่าง' : 'โหมดมืด';
+            }
+        }
+
+        function switchRole(role) {
+            state.currentRole = role;
+            ['customer', 'admin', 'gatekeeper'].forEach(r => {
+                const viewEl = document.getElementById(`view-${r}`);
+                const btnEl = document.getElementById(`role-btn-${r}`);
+                if (r === role) {
+                    viewEl.classList.remove('hidden');
+                    btnEl.className = 'role-btn flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all bg-indigo-600 text-white shadow';
+                } else {
+                    viewEl.classList.add('hidden');
+                    btnEl.className = 'role-btn flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-all text-slate-300 hover:text-white relative';
+                }
+            });
+            refreshAllViews();
+        }
+
+        function refreshAllViews() {
+            renderCustomerMap();
+            renderCustomerBookings();
+            renderAdminOverview();
+            renderAdminPayments();
+            renderAdminZones();
+            renderGatekeeperQuickPills();
+            updateBadges();
+            lucide.createIcons();
+        }
+
+        function updateBadges() {
+            const pendingCount = state.bookings.filter(b => b.status === 'verifying').length;
+            const adminRoleBadge = document.getElementById('admin-pending-badge');
+            const adminTabBadge = document.getElementById('admin-tab-badge');
+            const kpiPending = document.getElementById('kpi-pending');
+
+            if (pendingCount > 0) {
+                adminRoleBadge.textContent = pendingCount;
+                adminRoleBadge.classList.remove('hidden');
+                adminTabBadge.textContent = pendingCount;
+                adminTabBadge.classList.remove('hidden');
+            } else {
+                adminRoleBadge.classList.add('hidden');
+                adminTabBadge.classList.add('hidden');
+            }
+            if (kpiPending) kpiPending.textContent = pendingCount;
+
+            const myBookingsCount = state.bookings.filter(b => b.user_name === state.currentUser.name).length;
+            document.getElementById('my-bookings-count').textContent = myBookingsCount;
+        }
+
+        // ---------------------------------------------------------------------
+        // 3. CORE LOGIC: TIME-SLOT CONFLICT PREVENTION (เช็กเวลาจองทับซ้อน)
+        // ---------------------------------------------------------------------
+        function getSlotAvailability(slot, reqStartStr, reqEndStr) {
+            if (slot.status === 'maintenance') return 'maintenance';
+            if (state.tempLockedSlotId === slot.id) return 'locked';
+
+            const reqStart = new Date(reqStartStr).getTime();
+            const reqEnd = new Date(reqEndStr).getTime();
+
+            // Check overlap against active bookings: reqStart < existingEnd && reqEnd > existingStart
+            const hasConflict = state.bookings.some(b => {
+                if (b.slot_id !== slot.id) return false;
+                if (!['verifying', 'confirmed', 'parked'].includes(b.status)) return false;
+
+                const bStart = new Date(b.start_time).getTime();
+                const bEnd = new Date(b.end_time).getTime();
+                return (reqStart < bEnd && reqEnd > bStart);
+            });
+
+            return hasConflict ? 'occupied' : 'available';
+        }
+
+        function calculateHoursDiff(startStr, endStr) {
+            const start = new Date(startStr);
+            const end = new Date(endStr);
+            const diffMs = end - start;
+            if (isNaN(diffMs) || diffMs <= 0) return 1;
+            return Math.max(1, Math.ceil(diffMs / (1000 * 60 * 60)));
+        }
+
+        function formatThaiDateTime(isoStr) {
+            if (!isoStr) return '-';
+            const d = new Date(isoStr);
+            const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+            const day = String(d.getDate()).padStart(2, '0');
+            const month = months[d.getMonth()];
+            const hours = String(d.getHours()).padStart(2, '0');
+            const mins = String(d.getMinutes()).padStart(2, '0');
+            return `${day} ${month} ${hours}:${mins} น.`;
+        }
+
+        // ---------------------------------------------------------------------
+        // 4. CUSTOMER VIEW LOGIC (ผังช่องจอด + จอง + ตั๋ว QR)
+        // ---------------------------------------------------------------------
+        function switchCustomerTab(tab) {
+            state.customerTab = tab;
+            const mapSub = document.getElementById('customer-sub-map');
+            const bookSub = document.getElementById('customer-sub-bookings');
+            const mapBtn = document.getElementById('cust-tab-map');
+            const bookBtn = document.getElementById('cust-tab-bookings');
+
+            if (tab === 'map') {
+                mapSub.classList.remove('hidden');
+                bookSub.classList.add('hidden');
+                mapBtn.className = 'px-4 py-2 rounded-lg text-sm font-medium bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm transition-all flex items-center gap-2';
+                bookBtn.className = 'px-4 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all flex items-center gap-2';
+                renderCustomerMap();
+            } else {
+                mapSub.classList.add('hidden');
+                bookSub.classList.remove('hidden');
+                bookBtn.className = 'px-4 py-2 rounded-lg text-sm font-medium bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm transition-all flex items-center gap-2';
+                mapBtn.className = 'px-4 py-2 rounded-lg text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-all flex items-center gap-2';
+                renderCustomerBookings();
+            }
+            lucide.createIcons();
+        }
+
+        function populateZoneFilter() {
+            const select = document.getElementById('filter-zone');
+            select.innerHTML = '<option value="all">ทุกโซน (All Zones)</option>';
+            state.zones.forEach(z => {
+                select.innerHTML += `<option value="${z.id}">${z.zone_name}</option>`;
+            });
+        }
+
+        function renderCustomerMap() {
+            const startStr = document.getElementById('filter-start-time').value;
+            const endStr = document.getElementById('filter-end-time').value;
+            const zoneFilter = document.getElementById('filter-zone').value;
+
+            // Validate time order
+            if (new Date(endStr) <= new Date(startStr)) {
+                const autoEnd = new Date(new Date(startStr).getTime() + 2 * 60 * 60 * 1000);
+                const tzOffset = autoEnd.getTimezoneOffset() * 60000;
+                const localISOTime = (new Date(autoEnd - tzOffset)).toISOString().slice(0, 16);
+                document.getElementById('filter-end-time').value = localISOTime;
+            }
+
+            const finalStart = document.getElementById('filter-start-time').value;
+            const finalEnd = document.getElementById('filter-end-time').value;
+            const hours = calculateHoursDiff(finalStart, finalEnd);
+            document.getElementById('filter-duration-text').textContent = `${hours} ชั่วโมง`;
+
+            const container = document.getElementById('customer-zones-container');
+            container.innerHTML = '';
+
+            let totalAvailable = 0;
+
+            const filteredZones = zoneFilter === 'all'
+                ? state.zones
+                : state.zones.filter(z => z.id === parseInt(zoneFilter));
+
+            filteredZones.forEach(zone => {
+                const zoneSlots = state.slots.filter(s => s.zone_id === zone.id);
+                let slotsHtml = '';
+
+                zoneSlots.forEach(slot => {
+                    const avail = getSlotAvailability(slot, finalStart, finalEnd);
+                    if (avail === 'available') totalAvailable++;
+
+                    let cardStyle = '';
+                    let statusBadge = '';
+                    let clickAttr = '';
+                    let subText = '';
+
+                    if (avail === 'available') {
+                        cardStyle = 'bg-emerald-50/70 dark:bg-emerald-950/35 border-emerald-400 dark:border-emerald-500/60 hover:bg-emerald-100/80 dark:hover:bg-emerald-900/50 hover:shadow-md cursor-pointer text-emerald-950 dark:text-emerald-100';
+                        statusBadge = '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-500 text-white">ว่าง</span>';
+                        subText = `฿${zone.hourly_rate * hours} (${hours} ชม.)`;
+                        clickAttr = `onclick="openBookingModal(${slot.id})"`;
+                    } else if (avail === 'occupied') {
+                        cardStyle = 'bg-rose-50/80 dark:bg-rose-950/30 border-rose-300 dark:border-rose-500/40 opacity-85 cursor-not-allowed text-rose-950 dark:text-rose-200';
+                        statusBadge = '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-rose-500 text-white">ไม่ว่าง</span>';
+                        subText = 'ถูกจองช่วงเวลานี้';
+                    } else if (avail === 'locked') {
+                        cardStyle = 'bg-amber-50 dark:bg-amber-950/40 border-amber-400 dark:border-amber-500/60 cursor-pointer text-amber-950 dark:text-amber-100';
+                        statusBadge = '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-amber-400 text-amber-950">ล็อกชั่วคราว</span>';
+                        subText = 'กำลังทำรายการ...';
+                        clickAttr = `onclick="openBookingModal(${slot.id})"`;
+                    } else {
+                        cardStyle = 'bg-slate-100 dark:bg-slate-800/60 border-slate-300 dark:border-slate-700 opacity-60 cursor-not-allowed text-slate-500 dark:text-slate-400';
+                        statusBadge = '<span class="px-2 py-0.5 text-[10px] font-bold rounded-full bg-slate-400 dark:bg-slate-600 text-white">ปิดปรับปรุง</span>';
+                        subText = 'งดให้บริการ';
+                    }
+
+                    slotsHtml += `
+                        <div ${clickAttr} class="parking-slot-card border-2 rounded-2xl p-3.5 flex flex-col justify-between min-h-[112px] relative ${cardStyle}">
+                            <div class="flex items-center justify-between">
+                                <span class="font-mono font-bold text-base sm:text-lg tracking-tight">${slot.slot_code}</span>
+                                ${statusBadge}
+                            </div>
+                            <div class="my-2 flex justify-center">
+                                <i data-lucide="${avail === 'available' ? 'car' : (avail === 'maintenance' ? 'wrench' : 'car-front')}" class="w-6 h-6 opacity-75"></i>
+                            </div>
+                            <div class="text-[11px] font-medium text-center truncate">
+                                ${subText}
+                            </div>
+                        </div>
+                    `;
+                });
+
+                const zoneBadgeColorMap = {
+                    indigo: 'bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400',
+                    amber: 'bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400',
+                    emerald: 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+                };
+                const iconBoxClass = zoneBadgeColorMap[zone.color] || zoneBadgeColorMap.indigo;
+
+                container.innerHTML += `
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 sm:p-5 border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-4 transition-colors">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+                            <div class="flex items-center gap-2.5">
+                                <div class="p-2 rounded-xl ${iconBoxClass}">
+                                    <i data-lucide="${zone.icon}" class="w-5 h-5"></i>
+                                </div>
+                                <div>
+                                    <h3 class="font-bold text-slate-900 dark:text-white text-base">${zone.zone_name}</h3>
+                                    <span class="text-xs text-slate-500 dark:text-slate-400">${zone.badge}</span>
+                                </div>
+                            </div>
+                            <div class="flex items-center gap-2 text-xs">
+                                <span class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2.5 py-1 rounded-lg font-semibold">฿${zone.hourly_rate}/ชม.</span>
+                                <span class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-2.5 py-1 rounded-lg font-semibold">฿${zone.daily_rate}/วัน</span>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                            ${slotsHtml}
+                        </div>
+                    </div>
+                `;
+            });
+
+            document.getElementById('available-count-text').textContent = totalAvailable;
+            lucide.createIcons();
+        }
+
+        // ---------------------------------------------------------------------
+        // 5. BOOKING MODAL, 15-MIN SLOT LOCK & CHECKOUT
+        // ---------------------------------------------------------------------
+        function openBookingModal(slotId) {
+            const slot = state.slots.find(s => s.id === slotId);
+            const zone = state.zones.find(z => z.id === slot.zone_id);
+            const startStr = document.getElementById('filter-start-time').value;
+            const endStr = document.getElementById('filter-end-time').value;
+
+            state.selectedSlotForBooking = slot;
+            state.tempLockedSlotId = slot.id;
+            state.slipFileSelected = false;
+            document.getElementById('slip-file-label').innerHTML = '<i data-lucide="upload-cloud" class="w-4 h-4"></i> เลือกรูปภาพสลิปโอนเงิน';
+
+            // Populate Modal Info
+            document.getElementById('modal-slot-code').textContent = slot.slot_code;
+            document.getElementById('modal-zone-name').textContent = zone.zone_name;
+            document.getElementById('modal-start-display').textContent = formatThaiDateTime(startStr);
+            document.getElementById('modal-end-display').textContent = formatThaiDateTime(endStr);
+
+            document.getElementById('pkg-hourly-price').textContent = `฿${zone.hourly_rate} / ชม.`;
+            document.getElementById('pkg-daily-price').textContent = `฿${zone.daily_rate} / วัน`;
+
+            // Populate Vehicles
+            const vSelect = document.getElementById('modal-vehicle-select');
+            vSelect.innerHTML = state.vehicles.map(v =>
+                `<option value="${v.id}">${v.license_plate} (${v.province}) - ${v.model}</option>`
+            ).join('');
+
+            recalculateBookingPrice();
+            startLockCountdown(15 * 60); // 15 minutes lock
+            renderCustomerMap(); // Reflect yellow locked status on map
+
+            document.getElementById('booking-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeBookingModal() {
+            document.getElementById('booking-modal').classList.add('hidden');
+            state.tempLockedSlotId = null;
+            if (state.lockTimerInterval) clearInterval(state.lockTimerInterval);
+            renderCustomerMap();
+        }
+
+        function startLockCountdown(seconds) {
+            if (state.lockTimerInterval) clearInterval(state.lockTimerInterval);
+            let remaining = seconds;
+            const timerEl = document.getElementById('lock-countdown-timer');
+
+            const updateDisplay = () => {
+                const m = String(Math.floor(remaining / 60)).padStart(2, '0');
+                const s = String(remaining % 60).padStart(2, '0');
+                timerEl.textContent = `${m}:${s}`;
+            };
+            updateDisplay();
+
+            state.lockTimerInterval = setInterval(() => {
+                remaining--;
+                if (remaining <= 0) {
+                    clearInterval(state.lockTimerInterval);
+                    showToast('หมดเวลาล็อกช่องจอดชั่วคราว กรุณาทำรายการใหม่', 'warning');
+                    closeBookingModal();
+                } else {
+                    updateDisplay();
+                }
+            }, 1000);
+        }
+
+        function toggleAddVehicleForm() {
+            document.getElementById('add-vehicle-box').classList.toggle('hidden');
+        }
+
+        function saveNewVehicle() {
+            const plate = document.getElementById('new-plate').value.trim();
+            const province = document.getElementById('new-province').value.trim() || 'กรุงเทพมหานคร';
+            const model = document.getElementById('new-model').value.trim() || 'รถยนต์ส่วนบุคคล';
+
+            if (!plate) {
+                showToast('กรุณากรอกเลขทะเบียนรถ', 'error');
+                return;
+            }
+
+            const newVeh = {
+                id: Date.now(),
+                user_id: 1,
+                license_plate: plate,
+                province: province,
+                model: model
+            };
+            state.vehicles.push(newVeh);
+
+            const vSelect = document.getElementById('modal-vehicle-select');
+            vSelect.innerHTML = state.vehicles.map(v =>
+                `<option value="${v.id}" ${v.id === newVeh.id ? 'selected' : ''}>${v.license_plate} (${v.province}) - ${v.model}</option>`
+            ).join('');
+
+            document.getElementById('new-plate').value = '';
+            document.getElementById('new-model').value = '';
+            document.getElementById('add-vehicle-box').classList.add('hidden');
+            showToast(`เพิ่มรถทะเบียน ${plate} เรียบร้อยแล้ว`, 'success');
+        }
+
+        function recalculateBookingPrice() {
+            const slot = state.selectedSlotForBooking;
+            if (!slot) return;
+            const zone = state.zones.find(z => z.id === slot.zone_id);
+            const startStr = document.getElementById('filter-start-time').value;
+            const endStr = document.getElementById('filter-end-time').value;
+            const hours = calculateHoursDiff(startStr, endStr);
+            const pricingType = document.querySelector('input[name="pricing-type"]:checked').value;
+
+            let total = 0;
+            let breakdown = '';
+
+            if (pricingType === 'hourly') {
+                total = hours * zone.hourly_rate;
+                breakdown = `${hours} ชั่วโมง x ฿${zone.hourly_rate}`;
+            } else {
+                const days = Math.max(1, Math.ceil(hours / 24));
+                total = days * zone.daily_rate;
+                breakdown = `เหมาจ่ายรายวัน (${days} วัน x ฿${zone.daily_rate})`;
+            }
+
+            document.getElementById('modal-price-breakdown').textContent = breakdown;
+            document.getElementById('modal-total-price').textContent = `฿${total.toFixed(2)}`;
+            document.getElementById('qr-amount-label').textContent = `฿${total}`;
+
+            // Generate PromptPay-style QR Code
+            const qrContainer = document.getElementById('promptpay-qr-container');
+            qrContainer.innerHTML = '';
+            new QRCode(qrContainer, {
+                text: `00020101021129370016A000000677010111011300668912345675802TH53037645406${total.toFixed(2)}6304`,
+                width: 96,
+                height: 96,
+                colorDark: '#0f172a',
+                colorLight: '#ffffff'
+            });
+        }
+
+        function handleSlipFileSelect(event) {
+            const file = event.target.files[0];
+            if (file) {
+                state.slipFileSelected = true;
+                document.getElementById('slip-file-label').innerHTML = `<i data-lucide="check-circle" class="w-4 h-4 text-emerald-600"></i> แนบไฟล์: ${file.name}`;
+                lucide.createIcons();
+            }
+        }
+
+        function simulateSlipAttach() {
+            state.slipFileSelected = true;
+            document.getElementById('slip-file-label').innerHTML = `<i data-lucide="check-circle" class="w-4 h-4 text-emerald-600"></i> แนบสลิปจำลอง (Slip_PromptPay.jpg)`;
+            lucide.createIcons();
+            showToast('แนบสลิปโอนเงินจำลองสำเร็จ', 'success');
+        }
+
+        function confirmBookingSubmission() {
+            if (!state.slipFileSelected) {
+                showToast('กรุณาอัปโหลดสลิปโอนเงิน (หรือกดปุ่ม "จำลองแนบสลิป") ก่อนยืนยัน', 'warning');
+                return;
+            }
+
+            const slot = state.selectedSlotForBooking;
+            const vehicleId = parseInt(document.getElementById('modal-vehicle-select').value);
+            const vehicle = state.vehicles.find(v => v.id === vehicleId);
+            const startStr = document.getElementById('filter-start-time').value;
+            const endStr = document.getElementById('filter-end-time').value;
+            const totalText = document.getElementById('modal-total-price').textContent.replace('฿', '');
+            const totalPrice = parseFloat(totalText);
+
+            const randomCode = 'BK-' + Math.floor(1000 + Math.random() * 9000);
+
+            const newBooking = {
+                id: Date.now(),
+                booking_code: randomCode,
+                user_name: state.currentUser.name,
+                vehicle_plate: `${vehicle.license_plate} ${vehicle.province}`,
+                vehicle_model: vehicle.model,
+                slot_id: slot.id,
+                start_time: startStr,
+                end_time: endStr,
+                total_price: totalPrice,
+                status: 'verifying', // รอแอดมินอนุมัติ
+                actual_check_in: null,
+                actual_check_out: null,
+                slip_attached: true,
+                created_at: '04 ธ.ค. เมื่อสักครู่'
+            };
+
+            state.bookings.unshift(newBooking);
+            closeBookingModal();
+            switchCustomerTab('bookings');
+            refreshAllViews();
+
+            showToast(`ส่งคำขอจอง ${randomCode} สำเร็จ! สลับไปที่แท็บ "เจ้าของลาน (Admin)" เพื่อกดอนุมัติสลิป`, 'success');
+        }
+
+        // ---------------------------------------------------------------------
+        // 6. CUSTOMER MY BOOKINGS & DIGITAL QR PASS
+        // ---------------------------------------------------------------------
+        function renderCustomerBookings() {
+            const listContainer = document.getElementById('customer-bookings-list');
+            const myBookings = state.bookings.filter(b => b.user_name === state.currentUser.name);
+
+            if (myBookings.length === 0) {
+                listContainer.innerHTML = `<div class="col-span-full bg-white dark:bg-slate-900 p-10 rounded-2xl text-center text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-800">ยังไม่มีรายการจองในขณะนี้</div>`;
+                return;
+            }
+
+            listContainer.innerHTML = myBookings.map(b => {
+                const slot = state.slots.find(s => s.id === b.slot_id);
+                const zone = state.zones.find(z => z.id === slot.zone_id);
+
+                let statusBanner = '';
+                let qrArea = '';
+
+                if (b.status === 'verifying') {
+                    statusBanner = `<span class="bg-amber-100 dark:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-500/30 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5"><i data-lucide="clock" class="w-3.5 h-3.5"></i> รอแอดมินตรวจสอบสลิป</span>`;
+                    qrArea = `
+                        <div class="bg-amber-50/70 dark:bg-amber-500/10 border border-dashed border-amber-300 dark:border-amber-500/40 rounded-2xl p-5 text-center space-y-2">
+                            <i data-lucide="hourglass" class="w-8 h-8 text-amber-500 mx-auto animate-pulse"></i>
+                            <p class="text-xs font-semibold text-amber-900 dark:text-amber-200">กำลังตรวจสอบยอดโอนเงิน ฿${b.total_price}</p>
+                            <p class="text-[11px] text-amber-700 dark:text-amber-300/80">QR Code เข้าลานจะปรากฏทันทีเมื่อแอดมินกดอนุมัติ (คุณสามารถสลับไปหน้า Admin ด้านบนเพื่อกดอนุมัติได้เอง)</p>
+                        </div>
+                    `;
+                } else if (b.status === 'confirmed' || b.status === 'parked') {
+                    const isParked = b.status === 'parked';
+                    statusBanner = isParked
+                        ? `<span class="bg-blue-100 dark:bg-blue-500/20 text-blue-800 dark:text-blue-300 border border-blue-200 dark:border-blue-500/30 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5"><i data-lucide="car" class="w-3.5 h-3.5"></i> กำลังจอดอยู่ในลาน</span>`
+                        : `<span class="bg-emerald-100 dark:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-500/30 px-3 py-1 rounded-full text-xs font-bold flex items-center gap-1.5"><i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> อนุมัติแล้ว (พร้อมสแกนเข้าลาน)</span>`;
+
+                    qrArea = `
+                        <div class="bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-4">
+                            <div id="pass-qr-${b.id}" class="bg-white p-2.5 rounded-xl shadow-sm border border-slate-200 shrink-0"></div>
+                            <div class="space-y-2 text-center sm:text-left flex-1">
+                                <div class="text-[11px] text-slate-400 uppercase font-semibold">Digital Gate Pass</div>
+                                <div class="font-mono text-xl font-bold text-indigo-700 dark:text-indigo-400 tracking-wider">${b.booking_code}</div>
+                                <p class="text-xs text-slate-600 dark:text-slate-300">ยื่น QR Code นี้ให้เจ้าหน้าที่หน้าลานสแกนทั้งขาเข้าและขาออก</p>
+                                <button onclick="copyBookingCode('${b.booking_code}')" class="inline-flex items-center gap-1.5 text-xs bg-indigo-50 dark:bg-indigo-500/20 hover:bg-indigo-100 dark:hover:bg-indigo-500/30 text-indigo-700 dark:text-indigo-300 font-semibold px-3 py-1.5 rounded-lg transition">
+                                    <i data-lucide="copy" class="w-3.5 h-3.5"></i> คัดลอกรหัสไปทดสอบหน้าลาน
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                } else if (b.status === 'completed') {
+                    statusBanner = `<span class="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-3 py-1 rounded-full text-xs font-bold">เสร็จสิ้นการจอด</span>`;
+                    qrArea = `<div class="bg-slate-50 dark:bg-slate-800/60 p-4 rounded-xl text-center text-xs text-slate-500 dark:text-slate-400">ขอบคุณที่ใช้บริการ SmartPark TH</div>`;
+                } else {
+                    statusBanner = `<span class="bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 px-3 py-1 rounded-full text-xs font-bold">ถูกปฏิเสธ / ยกเลิก</span>`;
+                    qrArea = `<div class="bg-rose-50 dark:bg-rose-500/10 p-4 rounded-xl text-center text-xs text-rose-600 dark:text-rose-400">รายการชำระเงินไม่ผ่านการอนุมัติ</div>`;
+                }
+
+                return `
+                    <div class="bg-white dark:bg-slate-900 rounded-3xl border border-slate-200/90 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col justify-between transition-colors">
+                        <div class="p-5 space-y-4">
+                            <div class="flex items-center justify-between gap-2">
+                                <div class="flex items-center gap-2.5">
+                                    <div class="bg-indigo-600 text-white font-mono font-bold text-lg px-3 py-1.5 rounded-xl shadow-sm">
+                                        ${slot.slot_code}
+                                    </div>
+                                    <div>
+                                        <div class="text-xs text-slate-400">${zone.zone_name}</div>
+                                        <div class="text-sm font-bold text-slate-800 dark:text-white">${b.vehicle_plate}</div>
+                                    </div>
+                                </div>
+                                ${statusBanner}
+                            </div>
+
+                            <div class="grid grid-cols-2 gap-2 bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl text-xs border border-slate-100 dark:border-slate-700/80">
+                                <div>
+                                    <span class="text-slate-400 block">เข้าจอด</span>
+                                    <strong class="text-slate-800 dark:text-slate-100">${formatThaiDateTime(b.start_time)}</strong>
+                                </div>
+                                <div>
+                                    <span class="text-slate-400 block">นำรถออก</span>
+                                    <strong class="text-slate-800 dark:text-slate-100">${formatThaiDateTime(b.end_time)}</strong>
+                                </div>
+                            </div>
+
+                            ${qrArea}
+                        </div>
+                        <div class="bg-slate-50 dark:bg-slate-800/50 px-5 py-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                            <span>ชำระแล้ว: <strong class="text-slate-800 dark:text-slate-200">฿${b.total_price.toFixed(2)}</strong></span>
+                            <span>จองเมื่อ ${b.created_at}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+
+            // Render actual QR codes for confirmed/parked tickets
+            myBookings.forEach(b => {
+                if (b.status === 'confirmed' || b.status === 'parked') {
+                    const el = document.getElementById(`pass-qr-${b.id}`);
+                    if (el) {
+                        el.innerHTML = '';
+                        new QRCode(el, {
+                            text: b.booking_code,
+                            width: 92,
+                            height: 92,
+                            colorDark: '#1e1b4b',
+                            colorLight: '#ffffff'
+                        });
+                    }
+                }
+            });
+
+            lucide.createIcons();
+        }
+
+        function copyBookingCode(code) {
+            const tempInput = document.createElement('input');
+            tempInput.value = code;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+
+            document.getElementById('gate-search-input').value = code;
+            showToast(`คัดลอกรหัส ${code} แล้ว! สลับไปที่ "หน้าลาน (Staff)" เพื่อกดสแกนได้เลย`, 'success');
+        }
+
+        // ---------------------------------------------------------------------
+        // 7. ADMIN DASHBOARD LOGIC (ตรวจสลิป + ตั้งราคา + เปิด/ปิดช่องจอด)
+        // ---------------------------------------------------------------------
+        function switchAdminTab(tab) {
+            state.adminTab = tab;
+            ['overview', 'payments', 'zones'].forEach(t => {
+                const sub = document.getElementById(`admin-sub-${t}`);
+                const btn = document.getElementById(`admin-tab-${t}`);
+                if (t === tab) {
+                    sub.classList.remove('hidden');
+                    btn.className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium bg-white dark:bg-slate-700 text-indigo-600 dark:text-indigo-400 shadow-sm whitespace-nowrap flex items-center gap-1.5';
+                } else {
+                    sub.classList.add('hidden');
+                    btn.className = 'px-3.5 py-2 rounded-lg text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white whitespace-nowrap flex items-center gap-1.5';
+                }
+            });
+            refreshAllViews();
+        }
+
+        function renderAdminOverview() {
+            const activeSlots = state.slots.filter(s => s.status === 'active').length;
+            document.getElementById('kpi-slots').textContent = `${activeSlots} / ${state.slots.length}`;
+
+            const confirmedRev = state.bookings
+                .filter(b => ['confirmed', 'parked', 'completed'].includes(b.status))
+                .reduce((sum, b) => sum + b.total_price, 1580); // Base mock + live bookings
+            document.getElementById('kpi-revenue').textContent = `฿${confirmedRev.toLocaleString()}`;
+        }
+
+        function renderAdminPayments() {
+            const container = document.getElementById('admin-payments-list');
+            const pendingList = state.bookings.filter(b => b.status === 'verifying');
+            const historyList = state.bookings.filter(b => b.status !== 'verifying');
+
+            let html = `<h3 class="font-bold text-slate-800 dark:text-slate-200 text-sm">รายการรอตรวจสอบ (${pendingList.length})</h3>`;
+
+            if (pendingList.length === 0) {
+                html += `<div class="bg-white dark:bg-slate-900 p-8 rounded-2xl border border-slate-200 dark:border-slate-800 text-center text-sm text-slate-500 dark:text-slate-400">🎉 ไม่มีรายการสลิปค้างตรวจสอบในขณะนี้</div>`;
+            } else {
+                html += pendingList.map(b => {
+                    const slot = state.slots.find(s => s.id === b.slot_id);
+                    return `
+                        <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border-2 border-amber-300 dark:border-amber-500/60 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-4">
+                            <div class="space-y-1.5">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-mono font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-500/15 px-2.5 py-0.5 rounded-lg text-sm">${b.booking_code}</span>
+                                    <span class="font-bold text-slate-900 dark:text-white">ช่อง ${slot.slot_code}</span>
+                                    <span class="text-xs text-slate-500 dark:text-slate-400">• ${b.user_name}</span>
+                                </div>
+                                <p class="text-xs text-slate-600 dark:text-slate-300">ทะเบียน: <strong>${b.vehicle_plate}</strong> | เวลา: ${formatThaiDateTime(b.start_time)} - ${formatThaiDateTime(b.end_time)}</p>
+                                <div class="text-sm font-bold text-emerald-700 dark:text-emerald-400">ยอดแจ้งโอน: ฿${b.total_price.toFixed(2)}</div>
+                            </div>
+
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button onclick="openSlipPreview(${b.id})" class="px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1.5">
+                                    <i data-lucide="image" class="w-4 h-4 text-indigo-600 dark:text-indigo-400"></i> ดูรูปสลิป
+                                </button>
+                                <button onclick="verifyPayment(${b.id}, false)" class="px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-500/15 hover:bg-rose-100 dark:hover:bg-rose-500/25 text-rose-700 dark:text-rose-300 text-xs font-semibold transition">
+                                    ปฏิเสธ
+                                </button>
+                                <button onclick="verifyPayment(${b.id}, true)" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition flex items-center gap-1.5">
+                                    <i data-lucide="check" class="w-4 h-4"></i> อนุมัติ (ออก QR Code)
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            html += `<h3 class="font-bold text-slate-800 dark:text-slate-200 text-sm pt-4">ประวัติรายการที่ดำเนินการแล้ว</h3><div class="space-y-2.5">`;
+            historyList.forEach(b => {
+                const slot = state.slots.find(s => s.id === b.slot_id);
+                const badge = b.status === 'cancelled'
+                    ? '<span class="text-xs bg-rose-100 dark:bg-rose-500/20 text-rose-700 dark:text-rose-300 px-2 py-0.5 rounded-full font-medium">ปฏิเสธแล้ว</span>'
+                    : '<span class="text-xs bg-emerald-100 dark:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-full font-medium">อนุมัติแล้ว</span>';
+                html += `
+                    <div class="bg-white dark:bg-slate-900 px-4 py-3 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
+                        <div class="text-slate-700 dark:text-slate-300">
+                            <strong class="font-mono text-slate-900 dark:text-white">${b.booking_code}</strong> (ช่อง ${slot.slot_code}) - ${b.user_name} • <strong class="text-slate-900 dark:text-white">฿${b.total_price}</strong>
+                        </div>
+                        ${badge}
+                    </div>
+                `;
+            });
+            html += `</div>`;
+
+            container.innerHTML = html;
+            lucide.createIcons();
+        }
+
+        function openSlipPreview(bookingId) {
+            const b = state.bookings.find(item => item.id === bookingId);
+            if (!b) return;
+            document.getElementById('slip-sender-name').textContent = b.user_name;
+            document.getElementById('slip-ref-code').textContent = `REF2026${b.booking_code.replace('-', '')}`;
+            document.getElementById('slip-amount-display').textContent = `฿${b.total_price.toFixed(2)}`;
+            document.getElementById('slip-preview-modal').classList.remove('hidden');
+        }
+
+        function verifyPayment(bookingId, isApproved) {
+            const booking = state.bookings.find(b => b.id === bookingId);
+            if (!booking) return;
+
+            if (isApproved) {
+                booking.status = 'confirmed';
+                showToast(`อนุมัติรายการ ${booking.booking_code} แล้ว! ลูกค้าได้รับ QR Code ทันที`, 'success');
+            } else {
+                booking.status = 'cancelled';
+                showToast(`ปฏิเสธรายการ ${booking.booking_code} และคืนช่องจอดแล้ว`, 'warning');
+            }
+            refreshAllViews();
+        }
+
+        function renderAdminZones() {
+            const container = document.getElementById('admin-zones-container');
+            container.innerHTML = state.zones.map(zone => {
+                const slots = state.slots.filter(s => s.zone_id === zone.id);
+                const slotTogglesHtml = slots.map(s => {
+                    const isActive = s.status === 'active';
+                    return `
+                        <div class="flex items-center justify-between p-2.5 rounded-xl border ${isActive ? 'bg-slate-50 dark:bg-slate-800/70 border-slate-200 dark:border-slate-700' : 'bg-rose-50/50 dark:bg-rose-950/30 border-rose-200 dark:border-rose-500/40'}">
+                            <div class="flex items-center gap-2">
+                                <span class="font-mono font-bold text-sm text-slate-800 dark:text-white">${s.slot_code}</span>
+                                <span class="text-[11px] ${isActive ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'} font-medium">
+                                    ${isActive ? 'เปิดใช้งาน' : 'ปิดปรับปรุง'}
+                                </span>
+                            </div>
+                            <button onclick="toggleSlotMaintenance(${s.id})" class="text-xs px-2.5 py-1 rounded-lg font-medium transition ${isActive ? 'bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-600' : 'bg-emerald-600 text-white hover:bg-emerald-700'}">
+                                ${isActive ? 'ปิดซ่อม' : 'เปิดใช้'}
+                            </button>
+                        </div>
+                    `;
+                }).join('');
+
+                return `
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-5 space-y-4 transition-colors">
+                        <div class="border-b border-slate-100 dark:border-slate-800 pb-3">
+                            <h3 class="font-bold text-slate-900 dark:text-white">${zone.zone_name}</h3>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">${zone.badge}</p>
+                        </div>
+
+                        <!-- Pricing Inputs -->
+                        <div class="grid grid-cols-3 gap-2 text-xs">
+                            <div>
+                                <label class="text-slate-500 dark:text-slate-400 block mb-1">รายชม. (฿)</label>
+                                <input type="number" value="${zone.hourly_rate}" onchange="updateZoneRate(${zone.id}, 'hourly_rate', this.value)" class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 font-bold text-slate-800 dark:text-white">
+                            </div>
+                            <div>
+                                <label class="text-slate-500 dark:text-slate-400 block mb-1">รายวัน (฿)</label>
+                                <input type="number" value="${zone.daily_rate}" onchange="updateZoneRate(${zone.id}, 'daily_rate', this.value)" class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 px-2 py-1.5 font-bold text-slate-800 dark:text-white">
+                            </div>
+                            <div>
+                                <label class="text-rose-600 dark:text-rose-400 block mb-1">ค่าปรับ/ชม.</label>
+                                <input type="number" value="${zone.overtime_rate}" onchange="updateZoneRate(${zone.id}, 'overtime_rate', this.value)" class="w-full rounded-lg border border-rose-300 dark:border-rose-500/50 bg-rose-50/40 dark:bg-rose-950/30 px-2 py-1.5 font-bold text-rose-700 dark:text-rose-300">
+                            </div>
+                        </div>
+
+                        <!-- Slots Status List -->
+                        <div class="space-y-2">
+                            <div class="text-xs font-semibold text-slate-700 dark:text-slate-300">จัดการสถานะช่องจอดย่อย:</div>
+                            <div class="grid grid-cols-1 gap-2">
+                                ${slotTogglesHtml}
+                            </div>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function updateZoneRate(zoneId, field, newVal) {
+            const zone = state.zones.find(z => z.id === zoneId);
+            const val = parseFloat(newVal);
+            if (zone && !isNaN(val) && val >= 0) {
+                zone[field] = val;
+                showToast(`อัปเดตเรตราคา ${zone.zone_name} เรียบร้อยแล้ว`, 'success');
+                renderCustomerMap();
+            }
+        }
+
+        function toggleSlotMaintenance(slotId) {
+            const slot = state.slots.find(s => s.id === slotId);
+            if (!slot) return;
+            slot.status = slot.status === 'active' ? 'maintenance' : 'active';
+            showToast(`เปลี่ยนสถานะช่อง ${slot.slot_code} เป็น "${slot.status === 'active' ? 'เปิดใช้งาน' : 'ปิดปรับปรุง'}"`, 'success');
+            refreshAllViews();
+        }
+
+        // ---------------------------------------------------------------------
+        // 8. GATEKEEPER / STAFF PORTAL LOGIC (สแกนเข้า-ออก & คำนวณค่าปรับ)
+        // ---------------------------------------------------------------------
+        function renderGatekeeperQuickPills() {
+            const container = document.getElementById('gate-quick-pills');
+            const relevantBookings = state.bookings.filter(b => ['confirmed', 'parked'].includes(b.status));
+
+            if (relevantBookings.length === 0) {
+                container.innerHTML = `<span class="text-xs text-slate-400">ไม่มีรายการที่รอเข้า/ออกในขณะนี้</span>`;
+                return;
+            }
+
+            container.innerHTML = relevantBookings.map(b => {
+                const slot = state.slots.find(s => s.id === b.slot_id);
+                const statusTag = b.status === 'confirmed' ? 'รอเข้าจอด' : 'กำลังจอด (รอออก)';
+                const pillColor = b.status === 'confirmed'
+                    ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-200 dark:border-emerald-500/30'
+                    : 'bg-blue-50 dark:bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-500/30';
+                return `
+                    <button onclick="selectGateBooking('${b.booking_code}')" class="text-xs border ${pillColor} px-2.5 py-1 rounded-lg font-medium hover:opacity-80 transition flex items-center gap-1.5">
+                        <span class="font-mono font-bold">${b.booking_code}</span>
+                        <span>(${slot.slot_code} • ${statusTag})</span>
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectGateBooking(code) {
+            document.getElementById('gate-search-input').value = code;
+            state.simulateOvertime = false;
+            lookupGateBooking();
+        }
+
+        function lookupGateBooking() {
+            const query = document.getElementById('gate-search-input').value.trim().toUpperCase();
+            if (!query) {
+                showToast('กรุณากรอกรหัสการจองหรือเลขทะเบียนรถ', 'warning');
+                return;
+            }
+
+            const booking = state.bookings.find(b =>
+                b.booking_code.toUpperCase() === query ||
+                b.vehicle_plate.toUpperCase().includes(query)
+            );
+
+            const resultBox = document.getElementById('gate-result-container');
+            if (!booking) {
+                resultBox.classList.remove('hidden');
+                resultBox.innerHTML = `
+                    <div class="bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-500/40 rounded-2xl p-5 text-center space-y-2">
+                        <i data-lucide="alert-circle" class="w-8 h-8 text-rose-500 mx-auto"></i>
+                        <h3 class="font-bold text-rose-900 dark:text-rose-200">ไม่พบข้อมูลการจอง "${query}"</h3>
+                        <p class="text-xs text-rose-700 dark:text-rose-300/80">กรุณาตรวจสอบรหัส QR Code หรือเลขทะเบียนรถอีกครั้ง</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            state.activeGateBookingId = booking.id;
+            renderGateActionCard(booking);
+        }
+
+        function toggleSimulateOvertime() {
+            state.simulateOvertime = !state.simulateOvertime;
+            const booking = state.bookings.find(b => b.id === state.activeGateBookingId);
+            if (booking) renderGateActionCard(booking);
+        }
+
+        function renderGateActionCard(booking) {
+            const resultBox = document.getElementById('gate-result-container');
+            resultBox.classList.remove('hidden');
+
+            const slot = state.slots.find(s => s.id === booking.slot_id);
+            const zone = state.zones.find(z => z.id === slot.zone_id);
+
+            let actionSection = '';
+
+            if (booking.status === 'verifying') {
+                actionSection = `
+                    <div class="bg-amber-50 dark:bg-amber-500/15 border border-amber-200 dark:border-amber-500/30 p-4 rounded-xl text-xs text-amber-800 dark:text-amber-200">
+                        ⚠️ รายการนี้ <strong>ยังไม่ผ่านการอนุมัติสลิปจากแอดมิน</strong> ไม่สามารถเปิดไม้กั้นรับรถเข้าลานได้
+                    </div>
+                `;
+            } else if (booking.status === 'confirmed') {
+                // CHECK-IN FLOW
+                actionSection = `
+                    <div class="bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 p-4 rounded-2xl space-y-3">
+                        <div class="flex items-center gap-2 text-emerald-800 dark:text-emerald-300 font-bold text-sm">
+                            <i data-lucide="check-circle-2" class="w-5 h-5 text-emerald-600 dark:text-emerald-400"></i>
+                            <span>ตั๋วถูกต้อง พร้อมนำรถเข้าช่องจอด ${slot.slot_code}</span>
+                        </div>
+                        <button onclick="processGateCheckIn(${booking.id})" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-3.5 rounded-xl shadow-md transition flex items-center justify-center gap-2">
+                            <i data-lucide="log-in" class="w-5 h-5"></i>
+                            <span>ยืนยันรถเข้าลาน (Check-In)</span>
+                        </button>
+                    </div>
+                `;
+            } else if (booking.status === 'parked') {
+                // CHECK-OUT FLOW + OVERTIME CALCULATION
+                const overtimeHours = state.simulateOvertime ? 2 : 0;
+                const overtimeFee = overtimeHours * zone.overtime_rate;
+
+                actionSection = `
+                    <div class="bg-blue-50/70 dark:bg-blue-500/10 border border-blue-200 dark:border-blue-500/30 p-4 rounded-2xl space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-xs font-bold text-blue-900 dark:text-blue-300">สถานะ: รถจอดอยู่ในลาน (กำลังทำรายการขาออก)</span>
+                            <label class="inline-flex items-center gap-1.5 cursor-pointer bg-white dark:bg-slate-800 px-2.5 py-1 rounded-lg border border-blue-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200">
+                                <input type="checkbox" ${state.simulateOvertime ? 'checked' : ''} onchange="toggleSimulateOvertime()" class="rounded text-indigo-600">
+                                <span>จำลองจอดเกินเวลา +2 ชม.</span>
+                            </label>
+                        </div>
+
+                        ${overtimeHours > 0 ? `
+                            <div class="bg-rose-50 dark:bg-rose-950/40 border border-rose-300 dark:border-rose-500/40 p-3.5 rounded-xl space-y-1">
+                                <div class="flex items-center justify-between text-rose-800 dark:text-rose-200 font-bold text-sm">
+                                    <span class="flex items-center gap-1.5"><i data-lucide="alert-triangle" class="w-4 h-4 text-rose-600 dark:text-rose-400"></i> จอดเกินเวลา ${overtimeHours} ชั่วโมง</span>
+                                    <span class="text-lg">฿${overtimeFee.toFixed(2)}</span>
+                                </div>
+                                <p class="text-[11px] text-rose-700 dark:text-rose-300/80">อัตราค่าปรับโซน ${zone.zone_name}: ฿${zone.overtime_rate}/ชม. (กรุณาเก็บค่าปรับหน้างานก่อนเปิดไม้กั้นออก)</p>
+                            </div>
+                        ` : `
+                            <div class="bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 p-3 rounded-xl text-xs text-emerald-800 dark:text-emerald-200 flex items-center justify-between">
+                                <span>นำรถออกตรงตามเวลาที่จอง (ไม่มีค่าปรับเพิ่มเติม)</span>
+                                <strong>฿0.00</strong>
+                            </div>
+                        `}
+
+                        <button onclick="processGateCheckOut(${booking.id}, ${overtimeFee})" class="w-full ${overtimeFee > 0 ? 'bg-rose-600 hover:bg-rose-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white font-bold py-3.5 rounded-xl shadow-md transition flex items-center justify-center gap-2">
+                            <i data-lucide="log-out" class="w-5 h-5"></i>
+                            <span>${overtimeFee > 0 ? `รับชำระค่าปรับ ฿${overtimeFee} และยืนยันรถออก` : 'ยืนยันรถออกจากลาน (Check-Out)'}</span>
+                        </button>
+                    </div>
+                `;
+            } else {
+                actionSection = `
+                    <div class="bg-slate-100 dark:bg-slate-800 p-4 rounded-xl text-center text-xs text-slate-600 dark:text-slate-300 font-medium">
+                        รายการนี้ดำเนินการ Check-Out เสร็จสมบูรณ์แล้ว
+                    </div>
+                `;
+            }
+
+            resultBox.innerHTML = `
+                <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-md p-5 space-y-4">
+                    <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
+                        <div>
+                            <span class="text-xs text-slate-400">รหัสการจอง</span>
+                            <h3 class="font-mono text-xl font-bold text-slate-900 dark:text-white">${booking.booking_code}</h3>
+                        </div>
+                        <div class="text-right">
+                            <span class="text-xs text-slate-400 block">ช่องจอด</span>
+                            <span class="font-mono font-bold text-lg bg-indigo-600 text-white px-3 py-1 rounded-xl">${slot.slot_code}</span>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-3 text-xs bg-slate-50 dark:bg-slate-800/80 p-3.5 rounded-xl">
+                        <div>
+                            <span class="text-slate-400 block">ทะเบียนรถ</span>
+                            <strong class="text-slate-900 dark:text-white text-sm">${booking.vehicle_plate}</strong>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block">ข้อมูลรถ</span>
+                            <strong class="text-slate-800 dark:text-slate-200">${booking.vehicle_model}</strong>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block">เวลาเข้าที่จอง</span>
+                            <strong class="text-slate-800 dark:text-slate-200">${formatThaiDateTime(booking.start_time)}</strong>
+                        </div>
+                        <div>
+                            <span class="text-slate-400 block">เวลาออกที่จอง</span>
+                            <strong class="text-slate-800 dark:text-slate-200">${formatThaiDateTime(booking.end_time)}</strong>
+                        </div>
+                    </div>
+
+                    ${actionSection}
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        function processGateCheckIn(bookingId) {
+            const booking = state.bookings.find(b => b.id === bookingId);
+            if (!booking) return;
+            booking.status = 'parked';
+            booking.actual_check_in = new Date().toISOString();
+            showToast(`บันทึกเวลาเข้าจอดสำหรับ ${booking.booking_code} เรียบร้อยแล้ว`, 'success');
+            refreshAllViews();
+            renderGateActionCard(booking);
+        }
+
+        function processGateCheckOut(bookingId, overtimeFee) {
+            const booking = state.bookings.find(b => b.id === bookingId);
+            if (!booking) return;
+            booking.status = 'completed';
+            booking.actual_check_out = new Date().toISOString();
+            booking.total_price += overtimeFee;
+            state.simulateOvertime = false;
+
+            const msg = overtimeFee > 0
+                ? `รับชำระค่าปรับ ฿${overtimeFee} และปิดงานรถออกเรียบร้อยแล้ว`
+                : `บันทึกเวลารถออกสำหรับ ${booking.booking_code} เรียบร้อยแล้ว`;
+            showToast(msg, 'success');
+            refreshAllViews();
+            renderGateActionCard(booking);
+        }
+
+        // ---------------------------------------------------------------------
+        // 9. TOAST NOTIFICATION SYSTEM (แทนการใช้ alert())
+        // ---------------------------------------------------------------------
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+
+            const styles = {
+                success: 'bg-slate-900 text-white border-l-4 border-emerald-500',
+                warning: 'bg-slate-900 text-white border-l-4 border-amber-500',
+                error: 'bg-slate-900 text-white border-l-4 border-rose-500',
+                info: 'bg-slate-900 text-white border-l-4 border-indigo-500'
+            };
+
+            toast.className = `${styles[type] || styles.info} pointer-events-auto px-4 py-3 rounded-xl shadow-xl text-xs sm:text-sm font-medium flex items-center justify-between gap-3 transition-all duration-300`;
+            toast.innerHTML = `
+                <span>${message}</span>
+                <button onclick="this.parentElement.remove()" class="text-slate-400 hover:text-white shrink-0">✕</button>
+            `;
+
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 4500);
+        }
+    </script>
+</body>
+</html>
